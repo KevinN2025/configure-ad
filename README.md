@@ -1,4 +1,4 @@
-# Active Directory Lab: Windows Server 2022 Core in Docker
+# Active Directory Lab: Windows Server 2022 Core in Docker on Fedora Workstation
 
 A single Windows Server 2022 Core VM (`win-srv-01`) run with Docker Compose and [`dockurr/windows`](https://github.com/dockur/windows) (QEMU/KVM inside a container), then configured as a domain controller for `corp.lab`.
 
@@ -50,6 +50,14 @@ docker --version && docker compose version
 ```
 
 Membership in the `docker` group is equivalent to root access. These are the distribution packages; for Docker's own `docker-ce` packages, see the [official install guide](https://docs.docker.com/engine/install/).
+
+### Windows
+
+- [Install Docker Desktop on Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
+- [Set up the WSL 2 backend](https://docs.docker.com/desktop/features/wsl/)
+- [Install WSL](https://learn.microsoft.com/en-us/windows/wsl/install)
+
+This lab needs `/dev/kvm`, so on Windows it requires Windows 11 with nested virtualization. Windows 10 is not supported. See the [`dockurr/windows` FAQ](https://github.com/dockur/windows#faq-) for compatibility details.
 
 ## Prerequisites
 
