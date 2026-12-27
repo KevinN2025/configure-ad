@@ -67,6 +67,20 @@ This lab needs `/dev/kvm`, so on Windows it requires Windows 11 with nested virt
 - No existing route or network overlapping `172.28.0.0/24` (`ip route`)
 - Disk space for the ISO download (~6 GB) and the VM disk (up to 64 GB, sparse)
 
+## The `storage/` directory is not in this repository
+
+I couldn't commit `storage/`: the VM disks total about 13 GB (`data.img` alone is 5.7 GB, and 7.1 GB in the backup), far over GitHub's 100 MB per-file limit. The disks can also hold password hashes and other secrets.
+
+![du output showing storage/ at 13G](docs/screenshots/20-storage-size.png)
+
+You need to grab the Windows image for Docker yourself:
+
+```bash
+docker pull dockurr/windows:latest
+```
+
+That is only the container image. The Windows Server ISO (~6 GB) downloads automatically on the first `docker compose up -d`, and a fresh `storage/win-srv-01` is created. Your VM starts clean, so repeat [Part 3](#part-3-configure-windows-server-and-active-directory) to set up the domain.
+
 ## Part 1: Install the VM
 
 ### 1. Check that Docker is running
