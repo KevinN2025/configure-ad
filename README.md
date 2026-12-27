@@ -1,91 +1,260 @@
-# Three Windows Server 2022 Core Containers (Docker Compose)
+# Active Directory Lab: Windows Server 2022 Core in Docker
 
-Runs three standalone **Windows Server 2022 Core (CLI-only)** VMs inside Docker using [`dockurr/windows`](https://github.com/dockur/windows) with KVM hardware acceleration, connected on a shared bridge network (`windows-net`, `172.28.0.0/24`).
+A single Windows Server 2022 Core VM (`win-srv-01`) run with Docker Compose and [`dockurr/windows`](https://github.com/dockur/windows) (QEMU/KVM inside a container), then configured as a domain controller for `corp.lab`.
 
-## Layout & Ports
+| Item | Value |
+| --- | --- |
+| Service / computer name | `win-srv-01` / `WIN-SRV-01` |
+| Container IP | `172.28.0.11` on `windows-net` (`172.28.0.0/24`) |
+| Web console (noVNC) | `http://127.0.0.1:8006` |
+| RDP | `127.0.0.1:3389` (TCP/UDP) |
+| VM disk | `./storage/win-srv-01` |
+| Domain / NetBIOS | `corp.lab` / `CORP` |
 
-| Service | Hostname (`HOST`) | Static IP | Web Viewer (default) | RDP (optional, commented out) | Storage |
-| --- | --- | --- | --- | --- | --- |
-| `win-srv-01` | `win-srv-01` | `172.28.0.11` | `http://127.0.0.1:8006` | `127.0.0.1:3389` | `./storage/win-srv-01` |
-| `win-srv-02` | `win-srv-02` | `172.28.0.12` | `http://127.0.0.1:8007` | `127.0.0.1:3390` | `./storage/win-srv-02` |
-| `win-srv-03` | `win-srv-03` | `172.28.0.13` | `http://127.0.0.1:8008` | `127.0.0.1:3391` | `./storage/win-srv-03` |
+> **About the screenshots:** they come from two installs. The Active Directory screenshots (Part 3) were taken on an earlier install of the VM. The Windows setup screenshots (Part 1) are from a later clean reinstall, which starts in `WORKGROUP` until Part 3 is repeated on it.
 
-Only the Web Viewer ports (`8006`–`8008`) are published by default, bound to `127.0.0.1` via `BIND_ADDR`. Uncomment the RDP lines in `compose.yaml` if you want Remmina/RDP access later, and set `BIND_ADDR=0.0.0.0` in `.env` only if you intentionally want LAN access.
+## Contents
 
-## Resource Allocation
-
-This host currently has ~31 GiB RAM (~22 GiB available), 8 CPUs, and 641 GiB free disk, with `/dev/kvm` and `/dev/net/tun` present. Defaults in `.env.example`:
-
-- `RAM_SIZE=4G` per container (12 GiB total; `2G` is also viable for lightweight Server Core labs)
-- `CPU_CORES=2` per container (6 vCPUs total)
-- `DISK_SIZE=64G` per container (sparse disk; up to 192 GiB max)
+1. [Install the VM](#part-1-install-the-vm)
+2. [Manage the container](#part-2-manage-the-container)
+3. [Configure Windows Server and Active Directory](#part-3-configure-windows-server-and-active-directory)
+4. [Troubleshooting and notes](#troubleshooting-and-notes)
 
 ## Prerequisites
 
-1. **Docker Engine running:** Make sure the Docker daemon socket is active (`docker info`). If it is stopped, start it with:
-   ```bash
-   sudo systemctl enable --now docker
-   ```
-2. **Port availability:** Check that ports `8006–8008` are free (`ss -tulpn`).
-3. **Subnet conflict check:** Ensure `172.28.0.0/24` does not overlap with an existing network or VPN route (`ip route`).
+- Linux host with Docker Engine and Compose
+- `/dev/kvm` and `/dev/net/tun`
+- Free ports `8006` and `3389` (`ss -tulpn`)
+- No existing route or network overlapping `172.28.0.0/24` (`ip route`)
+- Disk space for the ISO download (~6 GB) and the VM disk (up to 64 GB, sparse)
 
-## Quick Start
+## Part 1: Install the VM
 
-1. Create your `.env` file and set a strong password (Windows Server 2022 enforces password complexity):
-   ```bash
-   cp .env.example .env
-   ```
-   Edit `.env` and replace `WINDOWS_PASSWORD` (avoid using `Administrator` as `WINDOWS_USERNAME`).
-
-2. Validate the resolved Compose file:
-   ```bash
-   docker compose config
-   ```
-
-3. Start the containers:
-   ```bash
-   docker compose up -d
-   ```
-
-4. Monitor installation progress in your browser or logs:
-   - `http://127.0.0.1:8006` (`win-srv-01`)
-   - `http://127.0.0.1:8007` (`win-srv-02`)
-   - `http://127.0.0.1:8008` (`win-srv-03`)
-   ```bash
-   docker compose logs -f
-   ```
-
-## Avoid Downloading the ~6 GB ISO Three Times
-
-By default, each service downloads Windows Server 2022 (~6 GB) into its own `./storage/<name>` directory. To download it once and reuse it:
-
-1. Start only `win-srv-01` first (`docker compose up -d win-srv-01`) or download your own Windows Server 2022 ISO.
-2. Save the ISO file at `./iso/win2022.iso` (for example, by copying the downloaded ISO from `./storage/win-srv-01/` once finished).
-3. Uncomment `- ./iso/win2022.iso:/custom.iso` under all three services in `compose.yaml` (note: do **not** uncomment it before `./iso/win2022.iso` exists, or Docker will create an empty directory).
-4. Start the remaining servers (`docker compose up -d`).
-
-## Networking Notes
-
-- Containers can reach each other by container name (`win-srv-01`, `win-srv-02`, `win-srv-03`) or static IP (`172.28.0.11`–`172.28.0.13`) over `windows-net`.
-- `dockurr/windows` runs QEMU behind a container-internal NAT and forwards incoming traffic to the Windows guest (excluding management ports such as `8006`). For strict container-to-container or Windows Firewall tests, verify inbound rules inside each Windows guest (e.g., ICMP/RDP/WinRM).
-- Avoid `stop_grace_period` below `2m` so Windows has time to shut down cleanly.
-
-## Working in Server Core (CLI)
-
-- **Edition:** `WINDOWS_EDITION=core` installs Windows Server 2022 Core (no Desktop shell). This applies at initial install time; changing `EDITION` later does not convert an existing VM disk under `./storage/`.
-- **Console access:** The Web Viewer (`http://127.0.0.1:8006`–`8008`) is the default access port and opens directly into **SConfig** / command-line windows rather than a full desktop. (RDP ports `3389`–`3391` remain commented out in `compose.yaml` if you ever want them back.)
-- **Direct SSH from Linux (optional):** Once booted, you can enable Windows' built-in OpenSSH Server via PowerShell inside each VM and publish port `22` (for example `127.0.0.1:2221:22`, `2222:22`, `2223:22` in `compose.yaml`) to connect with `ssh srvadmin@127.0.0.1 -p 2221`:
-  ```powershell
-  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-  Start-Service sshd
-  Set-Service -Name sshd -StartupType Automatic
-  ```
-
-## Management Commands
+### 1. Check that Docker is running
 
 ```bash
-docker compose ps                  # Check container status
-docker compose stop                # Graceful shutdown (up to 2m per VM)
-docker compose up -d               # Start again
-docker compose down                # Stop and remove containers/network (keeps ./storage)
+systemctl status docker
+# If it is stopped:
+sudo systemctl enable --now docker
 ```
+
+![Docker service active and running](docs/screenshots/01-docker-service.png)
+
+### 2. Create `.env`
+
+```bash
+cp .env.example .env
+```
+
+Replace `WINDOWS_PASSWORD` with a strong password. Never commit `.env`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WINDOWS_VERSION` | `2022` | Resolves to the Server 2022 **Evaluation** ISO |
+| `WINDOWS_EDITION` | `core` | Server Core (no desktop); applies at install time only |
+| `RAM_SIZE` / `CPU_CORES` / `DISK_SIZE` | `4G` / `2` / `64G` | VM resources |
+| `WINDOWS_USERNAME` / `WINDOWS_PASSWORD` | `srvadmin` / *(required)* | Local account created at install |
+| `BIND_ADDR` | `127.0.0.1` | Host address for published ports; `0.0.0.0` exposes them to the LAN |
+
+### 3. Validate and start
+
+```bash
+docker compose config --quiet      # prints nothing when valid (plain `config` prints the password)
+docker compose up -d win-srv-01
+docker compose logs -f win-srv-01  # download and install progress
+```
+
+![Network created and container started](docs/screenshots/02-compose-up.png)
+
+### 4. Watch Windows install
+
+Open `http://127.0.0.1:8006`. Installation is unattended.
+
+![Windows Setup installing the server operating system](docs/screenshots/03-windows-setup.png)
+
+![Windows for Docker boot screen](docs/screenshots/04-windows-boot.png)
+
+When it finishes, Server Core opens **SConfig**.
+
+![SConfig on a fresh install, in WORKGROUP](docs/screenshots/05-fresh-sconfig.png)
+
+## Part 2: Manage the container
+
+### Check status
+
+```bash
+docker ps
+```
+
+![docker ps showing win-srv-01 up with ports 8006 and 3389](docs/screenshots/06-docker-ps.png)
+
+### Stop
+
+```bash
+docker compose stop win-srv-01     # graceful, allows up to 2 minutes
+```
+
+The screenshot uses `docker stop <container-id>` and shows `Ctrl+C` while waiting. The following `docker ps` shows the container is no longer running. Windows takes a while to shut down, so let the command finish.
+
+![Stopping the container](docs/screenshots/07-docker-stop.png)
+
+![Web console reporting that the container has stopped](docs/screenshots/08-web-stopped.png)
+
+### Start again
+
+```bash
+docker compose start win-srv-01    # or: docker start win-srv-01
+```
+
+![Container started again](docs/screenshots/09-docker-start.png)
+
+The helper script `./start-win-srv-01.sh` starts the service, opens the web console and drops into a shell in the Linux wrapper container (not Windows).
+
+### Remove or reinstall
+
+```bash
+docker compose down                # removes container and network, keeps ./storage
+```
+
+For a clean reinstall that keeps a backup of the current VM:
+
+```bash
+docker compose down
+mv storage/win-srv-01 storage/win-srv-01.bak   # pick an unused backup name
+docker compose up -d win-srv-01
+```
+
+To restore: run `docker compose down`, move the new `storage/win-srv-01` aside, rename the backup to `storage/win-srv-01`, then `docker compose up -d`.
+
+## Part 3: Configure Windows Server and Active Directory
+
+Run these inside Windows through the web console.
+
+### 1. Check for updates
+
+In SConfig choose `6` (Install updates), then `1` (All quality updates).
+
+![No applicable updates](docs/screenshots/10-updates.png)
+
+### 2. Open PowerShell
+
+Choose `15` in SConfig. This screenshot was taken after promotion, so it already shows `Domain: corp.lab`.
+
+![SConfig option 15](docs/screenshots/11-sconfig-domain.png)
+
+`Set-SConfig -AutoLaunch $false` stops SConfig from opening at sign-in.
+
+### 3. Inspect the system
+
+```powershell
+Get-ComputerInfo
+whoami
+ls
+```
+
+![Get-ComputerInfo output](docs/screenshots/12-computerinfo.png)
+
+![whoami and directory listing](docs/screenshots/13-whoami.png)
+
+### 4. Install the AD DS role
+
+```powershell
+Get-DnsClientCache
+Get-PSDrive -PSProvider FileSystem
+Install-WindowsFeature -Name AD-Domain-Services -IncludeManagementTools
+```
+
+The first attempt in the screenshot failed with `A positional parameter cannot be found that accepts argument '-'` because of a stray space (`- IncludeManagementTools`). Removing it succeeded.
+
+![AD DS role installation](docs/screenshots/14-install-adds.png)
+
+```powershell
+Get-WindowsFeature AD-Domain-Services, RSAT-AD-PowerShell
+```
+
+![Both features installed](docs/screenshots/15-verify-features.png)
+
+### 5. Promote to domain controller
+
+*No screenshot of this step.* This creates a new forest with AD-integrated DNS and reboots. It prompts for a DSRM recovery password.
+
+```powershell
+Import-Module ADDSDeployment
+$DsrmPass = Read-Host -AsSecureString "Enter DSRM Recovery Password"
+
+Install-ADDSForest `
+  -DomainName "corp.lab" `
+  -DomainNetbiosName "CORP" `
+  -ForestMode "WinThreshold" `
+  -DomainMode "WinThreshold" `
+  -InstallDns:$true `
+  -SafeModeAdministratorPassword $DsrmPass `
+  -Force
+```
+
+`WinThreshold` is the Windows Server 2016 functional level. After the reboot (a few minutes), sign in with the domain account.
+
+### 6. Verify the domain and forest
+
+```powershell
+Get-ADDomain | Select DNSRoot, NetBIOSName, DomainMode, PDCEmulator
+Get-Service NTDS, DNS, NetLogon, KDC, DFSR, W32Time | Select Name, Status, StartType
+```
+
+![Domain information and running AD services](docs/screenshots/16-domain-services.png)
+
+```powershell
+Get-ADForest | Select Name, ForestMode, RootDomain, Domains
+```
+
+![Forest information](docs/screenshots/17-forest.png)
+
+### 7. Check DC health and shares
+
+```powershell
+dcdiag /q
+Get-SmbShare | where Name -in "SYSVOL", "NETLOGON"
+```
+
+`SYSVOL` and `NETLOGON` are published. `dcdiag /q` reported a failed **`DFSREvent`** test (warnings or errors in the last 24 hours after SYSVOL was shared). This is often leftover from first boot after promotion, but it was not confirmed here. Re-run after 24 hours and check the DFS Replication event log if it persists.
+
+![dcdiag result and SYSVOL/NETLOGON shares](docs/screenshots/18-dcdiag-shares.png)
+
+### 8. Create an OU, user and group
+
+*No screenshot of the creation commands.*
+
+```powershell
+New-ADOrganizationalUnit -Name "LabUsers" -Path "DC=corp,DC=lab"
+
+$UserPass = Read-Host -AsSecureString "Enter password for jdoe"
+New-ADUser -Name "Jane Doe" -GivenName "Jane" -Surname "Doe" `
+  -SamAccountName "jdoe" -UserPrincipalName "jdoe@corp.lab" `
+  -Path "OU=LabUsers,DC=corp,DC=lab" -AccountPassword $UserPass -Enabled $true
+
+New-ADGroup -Name "IT-Support" -GroupScope Global -GroupCategory Security -Path "OU=LabUsers,DC=corp,DC=lab"
+```
+
+### 9. Add the user to the group and verify
+
+```powershell
+Get-ADUser -Filter * -SearchBase "OU=LabUsers,DC=corp,DC=lab" | Select Name, SamAccountName, Enabled
+Get-ADGroupMember -Identity "IT-Support" | Select Name, SamAccountName   # empty before adding
+Add-ADGroupMember -Identity "IT-Support" -Members "jdoe"
+Get-ADGroupMember -Identity "IT-Support" | Select Name, SamAccountName   # now lists Jane Doe
+```
+
+![jdoe added to IT-Support](docs/screenshots/19-users-groups.png)
+
+## Troubleshooting and notes
+
+- **`Conflict. The container name "/win-srv-01" is already in use`:** a container with that name exists, possibly created from another project folder. Check where its data lives, then remove the container (the bind-mounted disk is kept):
+  ```bash
+  docker inspect win-srv-01 --format '{{range .Mounts}}{{.Source}}{{end}}'
+  docker rm -f win-srv-01
+  ```
+- **`network windows-net exists but was not created for project`:** remove the unused network with `docker network rm windows-net`, then run `docker compose up -d` again.
+- **Guest networking:** leave the Windows NIC on DHCP. Do not assign `172.28.0.11` inside Windows, as that breaks the container NAT.
+- **Evaluation license:** Server 2022 Evaluation is time-limited (180 days).
+- **ISO reuse:** to avoid another download, save the ISO as `./iso/win2022.iso` and uncomment the `/custom.iso` volume line in `compose.yaml`. The file must exist first.
+- **Never commit** `.env` or `storage/` (the VM disk holds the domain database and password hashes).
