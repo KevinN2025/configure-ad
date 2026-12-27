@@ -1,0 +1,49 @@
+x-windows-common: &windows-common
+  image: dockurr/windows:latest
+  devices:
+    - /dev/kvm
+    - /dev/net/tun
+  cap_add:
+    - NET_ADMIN
+  restart: unless-stopped
+  stop_grace_period: 2m
+
+x-windows-env: &windows-env
+  VERSION: ${WINDOWS_VERSION:-2022}
+  EDITION: ${WINDOWS_EDITION:-core}
+  RAM_SIZE: ${RAM_SIZE:-4G}
+  CPU_CORES: ${CPU_CORES:-2}
+  DISK_SIZE: ${DISK_SIZE:-64G}
+  USERNAME: ${WINDOWS_USERNAME:-srvadmin}
+  PASSWORD: ${WINDOWS_PASSWORD:?Set WINDOWS_PASSWORD in .env}
+
+services:
+  win-srv-01:
+    <<: *windows-common
+    container_name: win-srv-01
+    hostname: win-srv-01
+    environment:
+      <<: *windows-env
+      HOST: win-srv-01
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:8006:8006" # Default: Web Viewer (noVNC)
+      # RDP (Remmina/FreeRDP access)
+      - "${BIND_ADDR:-127.0.0.1}:3389:3389/tcp"
+      - "${BIND_ADDR:-127.0.0.1}:3389:3389/udp"
+    volumes:
+      - ./storage/win-srv-01:/storage
+      # Optional: reuse a single local Windows Server 2022 ISO across all 3 containers.
+      # Place the file at ./iso/win2022.iso first, then uncomment this line in all 3 services.
+      # - ./iso/win2022.iso:/custom.iso
+    networks:
+      windows-net:
+        ipv4_address: 172.28.0.11
+
+networks:
+  windows-net:
+    name: windows-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          gateway: 172.28.0.1
