@@ -20,6 +20,37 @@ A single Windows Server 2022 Core VM (`win-srv-01`) run with Docker Compose and 
 3. [Configure Windows Server and Active Directory](#part-3-configure-windows-server-and-active-directory)
 4. [Troubleshooting and notes](#troubleshooting-and-notes)
 
+## Install Docker
+
+If you don't have Docker installed, install it with your package manager:
+
+```bash
+# Fedora
+sudo dnf install moby-engine docker-compose
+
+# Ubuntu
+sudo apt update && sudo apt install docker.io docker-compose-v2
+
+# Debian 13 or newer
+sudo apt update && sudo apt install docker.io docker-compose
+
+# Arch Linux
+sudo pacman -Syu docker docker-compose
+
+# openSUSE
+sudo zypper install docker docker-compose
+```
+
+Then start Docker and check the installation:
+
+```bash
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"   # run docker without sudo; log out and back in
+docker --version && docker compose version
+```
+
+Membership in the `docker` group is equivalent to root access. These are the distribution packages; for Docker's own `docker-ce` packages, see the [official install guide](https://docs.docker.com/engine/install/).
+
 ## Prerequisites
 
 - Linux host with Docker Engine and Compose
